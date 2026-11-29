@@ -523,6 +523,18 @@ class FoodPlugin(Star):
             ),
         )
 
+    async def _send_plain(self, event: AstrMessageEvent, text: Any) -> bool:
+        """Send a message straight to the conversation (not just to the model)."""
+        try:
+            from astrbot.api.event import MessageChain
+            from astrbot.api.message_components import Plain
+
+            await event.send(MessageChain([Plain(str(text))]))
+            return True
+        except Exception:
+            self._log_info("food proactive send failed")
+            return False
+
     def _log_info(self, message: str) -> None:
         try:
             logger.info("qqbot_food %s", message)
@@ -1787,6 +1799,22 @@ class FoodPlugin(Star):
             validation = self._validate_submit_fields(values)
             fields = dict(validation.get("fields") or {})
             invalid = list(validation.get("invalid") or [])
+            incoming = {
+                key_: value_
+                for key_, value_ in values.items()
+                if value_ not in (None, "", [])
+            }
+            existing_fields = (
+                dict(existing.get("fields") or {}) if existing_pending else {}
+            )
+            if existing_pending and all(
+                existing_fields.get(key_) == value_
+                for key_, value_ in incoming.items()
+            ):
+                return (
+                    "确认提示已经发到会话里了，等用户回复「确认」或「提交」。"
+                    "不要替用户确认，也不要重复调用本工具。"
+                )
             if existing_pending:
                 draft = self._state.merge_draft(key, fields)
             elif existing and existing.get("status") == "submitted":
@@ -1841,12 +1869,17 @@ class FoodPlugin(Star):
                 and not existing_pending
             ):
                 self._state.save_draft(key, fields)
-                return self._plain(
-                    event, self._reply("food_submit_ask_add_reply")
-                )
+                prompt = self._reply("food_submit_ask_add_reply")
+                if await self._send_plain(event, prompt):
+                    return "已把「是否添加」的提示直接发到会话里，等待用户回复。不要替用户确认。"
+                return self._plain(event, prompt)
 
             self._state.save_draft(key, fields)
-            return self._plain(event, self._confirmation_reply(fields))
+            prompt = self._confirmation_reply(fields)
+            self._log_info("submit prompt sent")
+            if await self._send_plain(event, prompt):
+                return "确认提示已直接发到会话里，等待用户回复「确认」或「提交」。不要替用户确认，也不要重复调用本工具。"
+            return self._plain(event, prompt)
         except Exception:
             self._log_info("submit tool internal failure")
             return self._plain(event, self._reply("food_submit_error_reply"))

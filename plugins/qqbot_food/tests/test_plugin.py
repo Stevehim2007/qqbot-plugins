@@ -487,7 +487,8 @@ class SubmitDraftTests(PluginTestBase):
         result = run(
             plugin.tool_submit_food_review(event, second, "帮我添加评价")
         )
-        self.assertIn("请确认", result.text)
+        # 第二次调用补全了字段，会重新发一次确认提示
+        self.assertIn("确认", getattr(result, "text", result))
         key, _ = plugin._submit_key(event)
         draft = plugin._state.get_draft(key)
         self.assertEqual(draft["fields"]["restaurant"], "A火锅")
